@@ -8,6 +8,8 @@ function password_reset_settings(): array {
     $settings = is_file($path) ? require $path : [];
     $url = is_array($settings) ? ($settings['base_url'] ?? null) : null;
     $from = is_array($settings) ? ($settings['from_email'] ?? null) : null;
+    $transport = is_array($settings) ? ($settings['transport'] ?? 'mail') : null;
+    $key = is_array($settings) ? ($settings['brevo_api_key'] ?? null) : null;
     // Use an explicitly configured HTTPS URL, never the incoming Host header.
     $parts = is_string($url) ? parse_url($url) : false;
     if (!is_array($settings) || ($settings['enabled'] ?? false) !== true ||
@@ -15,10 +17,72 @@ function password_reset_settings(): array {
         isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment']) ||
         !is_string($url) || preg_match('/[\x00-\x20\x7f]/', $url) ||
         !is_string($from) || !filter_var($from, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $from) ||
-        !function_exists('mail')) {
+        !in_array($transport, ['mail', 'brevo'], true) ||
+        ($transport === 'mail' && !function_exists('mail')) ||
+        ($transport === 'brevo' && (!filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOLEAN) ||
+            !in_array('https', stream_get_wrappers(), true) || !is_string($key) ||
+            $key === '' || $key === 'PASTE_API_KEY_HERE' || preg_match('/[^\x21-\x7e]/', $key)))) {
         json_response(503, ['error' => 'Password reset is temporarily unavailable. Please contact the MyPlanner+ team.']);
     }
-    return ['base_url' => rtrim($url, '/'), 'from_email' => $from];
+    return ['base_url' => rtrim($url, '/'), 'from_email' => $from,
+        'transport' => $transport, 'brevo_api_key' => $key];
+}
+
+// Use a fixed HTTPS endpoint; never expose the API key or message body in logs.
+function password_reset_send_email(array $settings, string $recipient, string $message): bool {
+    if ($settings['transport'] === 'mail') {
+        // Retained for the existing disposable CI mail-capture tests.
+        return mail($recipient, 'MyPlanner+ password reset', $message,
+            ['From' => $settings['from_email'], 'Content-Type' => 'text/plain; charset=UTF-8']);
+    }
+    $payload = json_encode([
+        'sender' => ['name' => 'MyPlanner+', 'email' => $settings['from_email']],
+        'to' => [['email' => $recipient, 'contactPixelTrackingConsent' => false]],
+        'subject' => 'MyPlanner+ password reset',
+        'textContent' => $message,
+    ], JSON_THROW_ON_ERROR);
+    // PHP's HTTPS stream wrapper works even when the cURL extension is absent.
+    $context = stream_context_create([
+        'http' => [
+            'method' => 'POST',
+            'header' => [
+                'api-key: ' . $settings['brevo_api_key'],
+                'Content-Type: application/json',
+                'Accept: application/json',
+                'Connection: close',
+            ],
+            'content' => $payload,
+            'timeout' => 10,
+            'ignore_errors' => true,
+            'follow_location' => 0,
+            'max_redirects' => 0,
+        ],
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'allow_self_signed' => false,
+        ],
+    ]);
+    // Clear stale response headers on PHP versions that expose this function.
+    if (function_exists('http_clear_last_response_headers')) {
+        http_clear_last_response_headers();
+    }
+    // Suppress transport warnings: log only a generic failure or HTTP status.
+    $response = @file_get_contents('https://api.brevo.com/v3/smtp/email', false, $context, 0, 65536);
+    $headers = function_exists('http_get_last_response_headers')
+        ? (http_get_last_response_headers() ?? []) : ($http_response_header ?? []);
+    $status = 0;
+    foreach ($headers as $header) {
+        if (preg_match('/^HTTP\/\S+\s+(\d{3})(?:\s|$)/i', $header, $match)) {
+            $status = (int)$match[1];
+        }
+    }
+    if ($response === false || $status < 200 || $status >= 300) {
+        error_log('MyPlanner+ password reset: Brevo HTTP status ' . $status . '.');
+        return false;
+    }
+    $result = json_decode($response, true);
+    return is_array($result) && is_string($result['messageId'] ?? null) && $result['messageId'] !== '';
 }
 
 // Fixed 10-minute window per client address, shared across sessions. Do not trust X-Forwarded-For.
@@ -99,8 +163,7 @@ function request_password_reset(array $data): void {
             . "Open this link within 15 minutes to choose a new password:\n" . $link
             . "\n\nIf you did not request this, ignore this email. Your password has not changed.\n";
         try {
-            if (!mail($recipient, 'MyPlanner+ password reset', $message,
-                ['From' => $settings['from_email'], 'Content-Type' => 'text/plain; charset=UTF-8'])) {
+            if (!password_reset_send_email($settings, $recipient, $message)) {
                 error_log('MyPlanner+ password reset: mail transport rejected a message.');
             }
         } catch (Throwable $error) {
