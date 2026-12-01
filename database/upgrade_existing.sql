@@ -52,3 +52,7 @@ CREATE TABLE IF NOT EXISTS bills (
     CONSTRAINT fk_bills_user FOREIGN KEY (user_id)
         REFERENCES users(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Save each user's mood board background.
+ALTER TABLE planner_preferences
+    ADD COLUMN IF NOT EXISTS board_background VARCHAR(7) NOT NULL DEFAULT '#fffdf8';
