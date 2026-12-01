@@ -14,3 +14,8 @@ button { margin-top: 22px; width: 100%; padding: 13px; background: #b8d8c2;
 button:disabled { opacity: .6; cursor: wait; }
 a { color: #ad5274; font-weight: bold; }
 #authMessage { color: #aa354a; min-height: 1.4em; }
+
+/* Password reset pages use the same card and form styles as login. */
+.auth-help { margin: 12px 0 0; }
+#resetMessage { min-height: 1.4em; color: #aa354a; overflow-wrap: anywhere; }
+#resetMessage.success { color: #28623b; }
