@@ -145,6 +145,7 @@ def main():
                 recovery.call('login', expect=401, email=EMAIL, password=OLD)
                 assert recovery.call('login', email=EMAIL, password=NEW)['user']['user_id'] == user['user_id']
                 other.call('logout')
+                assert not other.call()['authenticated']
                 other.call('login', email=OTHER, password=OLD)
                 assert sql('SELECT COUNT(*) FROM users') == '2'
                 # Force a full IP window and verify a different cookie cannot bypass it.
