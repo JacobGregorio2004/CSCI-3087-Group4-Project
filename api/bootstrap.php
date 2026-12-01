@@ -95,15 +95,33 @@ function require_csrf(): void {
     }
 }
 
-function current_user_id(): int {
+// A password reset changes the stored hash and invalidates prior login sessions.
+function session_user(): ?array {
     $id = $_SESSION['user_id'] ?? null;
-    if (!is_int($id) && !(is_string($id) && ctype_digit($id))) {
+    if ((!is_int($id) && !(is_string($id) && ctype_digit($id))) || (int)$id < 1) {
+        return null;
+    }
+    $fingerprint = $_SESSION['password_fingerprint'] ?? null;
+    if (is_string($fingerprint)) {
+        $stmt = database()->prepare('SELECT user_id, username, email, password_hash FROM users WHERE user_id = ?');
+        $stmt->execute([(int)$id]);
+        $user = $stmt->fetch();
+        if ($user && hash_equals(hash('sha256', $user['password_hash']), $fingerprint)) {
+            return $user;
+        }
+    }
+    // Includes sessions created before this upgrade. Keep the existing CSRF token
+    // so an in-flight auth form can still report a normal login result.
+    unset($_SESSION['user_id'], $_SESSION['password_fingerprint']);
+    return null;
+}
+
+function current_user_id(): int {
+    $user = session_user();
+    if ($user === null) {
         json_response(401, ['error' => 'Please log in.']);
     }
-    if ((int)$id < 1) {
-        json_response(401, ['error' => 'Please log in.']);
-    }
-    return (int)$id;
+    return (int)$user['user_id'];
 }
 
 function required_string($value, int $max, string $field): string {

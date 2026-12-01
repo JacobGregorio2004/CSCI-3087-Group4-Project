@@ -1,17 +1,10 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/password-reset.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-    $user = null;
-    if (isset($_SESSION['user_id'])) {
-        $stmt = database()->prepare('SELECT user_id, username, email FROM users WHERE user_id = ?');
-        $stmt->execute([$_SESSION['user_id']]);
-        $user = $stmt->fetch() ?: null;
-        if (!$user) {
-            unset($_SESSION['user_id']);
-        }
-    }
+    $user = session_user();
     json_response(200, [
         'authenticated' => $user !== null,
         'user' => $user ? [
@@ -32,6 +25,12 @@ if ($action === 'logout') {
     $_SESSION = [];
     session_regenerate_id(true);
     json_response(200, ['ok' => true]);
+}
+if ($action === 'forgot_password') {
+    request_password_reset($data);
+}
+if ($action === 'reset_password') {
+    complete_password_reset($data);
 }
 if ($action !== 'login' && $action !== 'register') {
     json_response(400, ['error' => 'Unknown action.']);
@@ -55,7 +54,8 @@ if ($action === 'register') {
     }
     try {
         $stmt = $db->prepare('INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)');
-        $stmt->execute([$username, $email, password_hash($password, PASSWORD_DEFAULT)]);
+        $passwordHash = password_hash($password, PASSWORD_DEFAULT);
+        $stmt->execute([$username, $email, $passwordHash]);
         $userId = (int)$db->lastInsertId();
     } catch (PDOException $exception) {
         if ($exception->getCode() === '23000') {
@@ -65,6 +65,7 @@ if ($action === 'register') {
     }
     session_regenerate_id(true);
     $_SESSION['user_id'] = $userId;
+    $_SESSION['password_fingerprint'] = hash('sha256', $passwordHash);
     $_SESSION['csrf'] = bin2hex(random_bytes(32));
     json_response(201, [
         'ok' => true, 'csrfToken' => csrf_token(),
@@ -92,11 +93,18 @@ if (!$user || !password_verify($password, $user['password_hash'])) {
     json_response(401, ['error' => 'Incorrect email or password.']);
 }
 if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
-    $update = $db->prepare('UPDATE users SET password_hash = ? WHERE user_id = ?');
-    $update->execute([password_hash($password, PASSWORD_DEFAULT), $user['user_id']]);
+    $newHash = password_hash($password, PASSWORD_DEFAULT);
+    // Do not overwrite a password reset that happened during login.
+    $update = $db->prepare('UPDATE users SET password_hash = ? WHERE user_id = ? AND BINARY password_hash = ?');
+    $update->execute([$newHash, $user['user_id'], $user['password_hash']]);
+    if ($update->rowCount() !== 1) {
+        json_response(401, ['error' => 'Incorrect email or password.']);
+    }
+    $user['password_hash'] = $newHash;
 }
 session_regenerate_id(true);
 $_SESSION['user_id'] = (int)$user['user_id'];
+$_SESSION['password_fingerprint'] = hash('sha256', $user['password_hash']);
 $_SESSION['csrf'] = bin2hex(random_bytes(32));
 unset($_SESSION['failed_logins'], $_SESSION['locked_until']);
 json_response(200, [
