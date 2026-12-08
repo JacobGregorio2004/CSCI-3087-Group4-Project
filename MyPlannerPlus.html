@@ -18,6 +18,30 @@
 
     <!-- Connects the JavaScript file that handles planner interactions -->
     <script defer src="js/planner.js"></script>
+    <style>
+      /* Align event and daily task actions on the right. */
+      #eventList .event-row,
+      #todoList .todo-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      #eventList .event-row > div,
+      #todoList .todo-item > label {
+        flex: 1 1 0;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      #eventList .event-row > button,
+      #todoList .todo-item > button {
+        flex: 0 0 auto;
+        width: auto;
+      }
+      #eventList .event-row > .secondary-button,
+      #todoList .todo-item > .secondary-button {
+        margin-left: auto;
+      }
+    </style>
 </head>
 
 <body>
