@@ -80,16 +80,30 @@ function initFinance() {
     document.getElementById("financeWeek").addEventListener("click", () => { financePeriod = "week"; renderFinance(); });
     document.getElementById("financeMonth").addEventListener("click", () => { financePeriod = "month"; renderFinance(); });
     document.getElementById("startingBalanceForm").addEventListener("submit", e => {
-        e.preventDefault();
-        const cents = financeCents(document.getElementById("startingBalance").value, true);
-        if (cents === null) {
-            alert("Enter a valid starting balance.");
+    e.preventDefault();
+
+    const cents = financeCents(
+        document.getElementById("startingBalance").value, true
+    );
+
+    if (cents === null) {
+        alert("Enter a valid starting balance.");
+        return;
+    }
+
+    if (cents === 0) {
+        if (!confirm("Reset balance and clear all transaction history?")) {
             return;
         }
-        plannerData.finance.startingBalanceCents = cents;
-        savePlanner();
-        renderFinance();
-    });
+
+        plannerData.finance.transactions = [];
+    }
+
+    plannerData.finance.startingBalanceCents = cents;
+
+    savePlanner();
+    renderFinance();
+    }); 
     document.getElementById("budgetForm").addEventListener("submit", e => {
         e.preventDefault();
         const cents = financeCents(document.getElementById("budgetAmount").value, true);
