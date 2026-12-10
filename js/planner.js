@@ -63,8 +63,10 @@
         const grid = $("calendarGrid");
         grid.innerHTML = "";
         const first = new Date(viewYear, viewMonth, 1);
-        const mondayOffset = (first.getDay() + 6) % 7;
-        const start = new Date(viewYear, viewMonth, 1 - mondayOffset);
+
+        const sundayOffset = first.getDay();
+const start = new Date(viewYear, viewMonth, 1 - sundayOffset);
+
         const todayISO = toISODate(new Date());
         // A six-week calendar grid has 42 cells (6 rows × 7 days).
         for (let i = 0; i < 42; i++) {
